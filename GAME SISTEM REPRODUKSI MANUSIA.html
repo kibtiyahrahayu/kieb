@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memancing Ilmu: Sistem Reproduksi Manusia</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap');
+        body {
+            font-family: 'Poppins', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0ea5e9;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+        }
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        .bubble {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 20px;
+            padding: 15px 25px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            max-width: 80%;
+            margin: 0 auto;
+            text-align: center;
+            border: 3px solid #0284c7;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <div class="ui-layer">
+        <!-- Header: Skor & Progres -->
+        <div class="flex justify-between items-center w-full mb-4">
+            <div class="bubble font-bold text-xl text-blue-800">
+                Skor: <span id="score">0</span>
+            </div>
+            <div class="bubble font-bold text-lg text-blue-800">
+                Pertanyaan: <span id="q-count">1</span>/25
+            </div>
+        </div>
+
+        <!-- Kotak Pertanyaan -->
+        <div id="question-box" class="bubble mt-4">
+            <h2 id="question-text" class="text-lg md:text-xl font-semibold text-gray-800">
+                Memuat pertanyaan...
+            </h2>
+        </div>
+
+        <!-- Layar Mulai -->
+        <div id="start-screen" class="absolute inset-0 flex items-center justify-center bg-blue-900 bg-opacity-80 interactive z-50">
+            <div class="bg-white p-8 rounded-3xl text-center max-w-md">
+                <h1 class="text-3xl font-extrabold text-blue-600 mb-4">MEMANCING ILMU</h1>
+                <p class="text-gray-600 mb-6">Topik: Sistem Reproduksi Manusia (Kelas 9)<br>
+                <span class="font-bold text-green-600">Betul: +10</span> | <span class="font-bold text-red-600">Salah: -5</span></p>
+                <button onclick="startGame()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full transition-all transform hover:scale-105">
+                    MULAI BERMAIN
+                </button>
+            </div>
+        </div>
+
+        <!-- Pesan Umpan Balik -->
+        <div id="feedback" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-5xl font-black hidden z-40"></div>
+
+        <!-- Layar Akhir -->
+        <div id="end-screen" class="absolute inset-0 flex items-center justify-center bg-blue-900 bg-opacity-90 interactive hidden z-50">
+            <div class="bg-white p-8 rounded-3xl text-center max-w-md">
+                <h1 class="text-3xl font-extrabold text-blue-600 mb-2">PERMAINAN SELESAI!</h1>
+                <p class="text-2xl font-bold text-gray-800 mb-4">Skor Akhir: <span id="final-score">0</span></p>
+                <div id="evaluation" class="text-gray-600 mb-6 italic"></div>
+                <button onclick="location.reload()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full">
+                    MAIN LAGI
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const qCountEl = document.getElementById('q-count');
+    const questionTextEl = document.getElementById('question-text');
+    const startScreen = document.getElementById('start-screen');
+    const feedbackEl = document.getElementById('feedback');
+    const endScreen = document.getElementById('end-screen');
+    const finalScoreEl = document.getElementById('final-score');
+    const evaluationEl = document.getElementById('evaluation');
+
+    let score = 0;
+    let currentQuestionIdx = 0;
+    let gameActive = false;
+    let fishes = [];
+    let hook = { x: 0, y: 150, targetY: 150, isMoving: false, pullingUp: false };
+
+    // Daftar 25 Pertanyaan
+    const questions = [
+        { q: "Organ reproduksi laki-laki yang berfungsi menghasilkan sperma adalah...", a: "Testis", options: ["Testis", "Penis", "Skrotum", "Uretra"] },
+        { q: "Hormon utama pada laki-laki yang memicu perubahan fisik saat pubertas adalah...", a: "Testosteron", options: ["Testosteron", "Estrogen", "Progesteron", "Insulin"] },
+        { q: "Tempat pematangan sperma pada sistem reproduksi pria disebut...", a: "Epididimis", options: ["Epididimis", "Vas Deferens", "Uretra", "Vesikula Seminalis"] },
+        { q: "Saluran yang berfungsi membawa sperma dari epididimis menuju uretra adalah...", a: "Vas Deferens", options: ["Vas Deferens", "Tuba Fallopi", "Ureter", "Oviduk"] },
+        { q: "Organ reproduksi perempuan yang menghasilkan sel telur (ovum) adalah...", a: "Ovarium", options: ["Ovarium", "Rahim", "Vagina", "Oviduk"] },
+        { q: "Peristiwa lepasnya sel telur yang sudah matang dari ovarium disebut...", a: "Ovulasi", options: ["Ovulasi", "Menstruasi", "Fertilisasi", "Implantasi"] },
+        { q: "Tempat terjadinya pembuahan (fertilisasi) antara sperma dan sel telur adalah...", a: "Tuba Fallopi", options: ["Tuba Fallopi", "Uterus", "Vagina", "Serviks"] },
+        { q: "Lapisan dinding rahim yang luruh saat menstruasi adalah...", a: "Endometrium", options: ["Endometrium", "Miometrium", "Perimetrium", "Epitel"] },
+        { q: "Hormon yang memicu penebalan dinding rahim pada perempuan adalah...", a: "Progesteron", options: ["Progesteron", "Adrenalin", "Testosteron", "Tiroksin"] },
+        { q: "Proses peleburan inti sel sperma dengan inti sel telur disebut...", a: "Fertilisasi", options: ["Fertilisasi", "Kopulasi", "Gestasi", "Partus"] },
+        { q: "Zygote yang telah membelah akan menempel di dinding rahim dalam proses...", a: "Implantasi", options: ["Implantasi", "Ejakulasi", "Evolusi", "Ovulasi"] },
+        { q: "Cairan yang berfungsi melindungi janin dari benturan di dalam rahim adalah...", a: "Amnion", options: ["Amnion", "Plasenta", "Tali Pusat", "Darah"] },
+        { q: "Organ yang berfungsi menyalurkan nutrisi dan oksigen dari ibu ke janin adalah...", a: "Plasenta", options: ["Plasenta", "Ovarium", "Tuba Fallopi", "Uretra"] },
+        { q: "Penyakit menular seksual yang disebabkan oleh virus HIV adalah...", a: "AIDS", options: ["AIDS", "Sifilis", "Gonore", "Keputihan"] },
+        { q: "Penyakit raja singa disebabkan oleh bakteri Treponema pallidum, nama lainnya...", a: "Sifilis", options: ["Sifilis", "Gonore", "Herpes", "Klamidia"] },
+        { q: "Pembelahan sel yang menghasilkan dua sel anakan yang identik dengan induknya disebut...", a: "Mitosis", options: ["Mitosis", "Meiosis", "Fragmentasi", "Budding"] },
+        { q: "Pembelahan sel yang menghasilkan sel kelamin (gamet) disebut pembelahan...", a: "Meiosis", options: ["Meiosis", "Mitosis", "Biner", "Regenerasi"] },
+        { q: "Jumlah kromosom pada sel anakan hasil pembelahan mitosis adalah...", a: "Diploid (2n)", options: ["Diploid (2n)", "Haploid (n)", "Triploid (3n)", "Tetraploid"] },
+        { q: "Bagian sperma yang mengandung materi genetik berada pada bagian...", a: "Kepala", options: ["Kepala", "Leher", "Ekor", "Mitokondria"] },
+        { q: "Siklus bulanan pada perempuan yang melibatkan luruhnya dinding rahim disebut...", a: "Menstruasi", options: ["Menstruasi", "Menopause", "Gestasi", "Ovulasi"] },
+        { q: "Kelenjar pada pria yang menghasilkan cairan bersifat basa untuk melindungi sperma...", a: "Prostat", options: ["Prostat", "Adrenal", "Tiroid", "Pituitari"] },
+        { q: "Masa berakhirnya siklus menstruasi pada perempuan usia lanjut disebut...", a: "Menopause", options: ["Menopause", "Menarche", "Pubertas", "Gestasi"] },
+        { q: "Urutan perkembangan janin setelah fertilisasi yang benar adalah...", a: "Zygote-Morula-Blastula", options: ["Zygote-Morula-Blastula", "Morula-Zygote-Janin", "Bayi-Janin-Embrio", "Embrio-Zygote-Janin"] },
+        { q: "Keputihan yang tidak normal biasanya disebabkan oleh infeksi jamur...", a: "Candida albicans", options: ["Candida albicans", "E. coli", "Amoeba", "Plasmodium"] },
+        { q: "Upaya menjaga kesehatan reproduksi yang benar adalah...", a: "Ganti celana dalam rutin", options: ["Ganti celana dalam rutin", "Pakai sabun wangi terus", "Malas mandi", "Makan junk food"] }
+    ];
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    class Fish {
+        constructor(text, isCorrect) {
+            this.text = text;
+            this.isCorrect = isCorrect;
+            this.reset();
+        }
+
+        reset() {
+            this.x = Math.random() < 0.5 ? -150 : canvas.width + 150;
+            this.y = 300 + Math.random() * (canvas.height - 450);
+            this.speed = (1.5 + Math.random() * 2) * (this.x < 0 ? 1 : -1);
+            this.color = `hsl(${Math.random() * 360}, 75%, 60%)`;
+            this.caught = false;
+        }
+
+        update() {
+            if (!this.caught) {
+                this.x += this.speed;
+                if (this.speed > 0 && this.x > canvas.width + 200) this.reset();
+                if (this.speed < 0 && this.x < -200) this.reset();
+            }
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            if (this.speed < 0) ctx.scale(-1, 1);
+
+            // Tubuh Ikan
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 45, 28, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ekor
+            ctx.beginPath();
+            ctx.moveTo(-40, 0);
+            ctx.lineTo(-65, -25);
+            ctx.lineTo(-65, 25);
+            ctx.closePath();
+            ctx.fill();
+
+            // Mata
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(25, -6, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(28, -6, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Gelembung Teks
+            ctx.restore();
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 15px Poppins';
+            ctx.textAlign = 'center';
+            const textWidth = ctx.measureText(this.text).width;
+            ctx.globalAlpha = 0.9;
+            ctx.beginPath();
+            ctx.roundRect(this.x - (textWidth/2 + 12), this.y - 70, textWidth + 24, 34, 10);
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = '#0c4a6e';
+            ctx.fillText(this.text, this.x, this.y - 47);
+        }
+    }
+
+    function initFishes() {
+        fishes = [];
+        const q = questions[currentQuestionIdx];
+        // Acak opsi agar posisi jawaban tidak selalu sama
+        const shuffledOptions = [...q.options].sort(() => Math.random() - 0.5);
+        shuffledOptions.forEach(opt => {
+            fishes.push(new Fish(opt, opt === q.a));
+        });
+    }
+
+    function startGame() {
+        startScreen.style.display = 'none';
+        gameActive = true;
+        score = 0;
+        currentQuestionIdx = 0;
+        updateUI();
+        initFishes();
+        animate();
+    }
+
+    function updateUI() {
+        scoreEl.innerText = score;
+        qCountEl.innerText = currentQuestionIdx + 1;
+        questionTextEl.innerText = questions[currentQuestionIdx].q;
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+        hook.x = e.clientX;
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+        if (!gameActive || hook.isMoving) return;
+        hook.targetY = e.clientY;
+        hook.isMoving = true;
+        hook.pullingUp = false;
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (!gameActive || hook.isMoving) return;
+        hook.x = e.touches[0].clientX;
+        hook.targetY = e.touches[0].clientY;
+        hook.isMoving = true;
+        hook.pullingUp = false;
+    });
+
+    function showFeedback(text, color) {
+        feedbackEl.innerText = text;
+        feedbackEl.style.color = color;
+        feedbackEl.classList.remove('hidden');
+        feedbackEl.style.transform = "translate(-50%, -50%) scale(1.5)";
+        feedbackEl.style.opacity = 1;
+        
+        setTimeout(() => {
+            feedbackEl.classList.add('hidden');
+        }, 1200);
+    }
+
+    function nextQuestion() {
+        currentQuestionIdx++;
+        if (currentQuestionIdx >= questions.length) {
+            endGame();
+        } else {
+            updateUI();
+            initFishes();
+        }
+    }
+
+    function endGame() {
+        gameActive = false;
+        endScreen.classList.remove('hidden');
+        finalScoreEl.innerText = score;
+        
+        let eval = "";
+        if (score >= 200) eval = "Luar biasa! Kamu sangat menguasai materi Sistem Reproduksi!";
+        else if (score >= 100) eval = "Bagus! Kamu sudah memahami konsep dasarnya. Terus belajar!";
+        else eval = "Jangan patah semangat, coba baca kembali materinya dan mainkan lagi!";
+        evaluationEl.innerText = eval;
+    }
+
+    function animate() {
+        if (!gameActive) return;
+
+        // Latar Belakang (Air)
+        const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, '#bae6fd');
+        gradient.addColorStop(0.2, '#7dd3fc');
+        gradient.addColorStop(1, '#0c4a6e');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Efek Ombak
+        ctx.fillStyle = 'rgba(255,255,255,0.15)';
+        for (let i = 0; i < 6; i++) {
+            ctx.beginPath();
+            ctx.arc((Date.now()/25 + i*250) % (canvas.width + 100) - 50, 150 + Math.sin(Date.now()/600 + i)*15, 60, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        // Tali Pancing
+        ctx.strokeStyle = '#27272a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(hook.x, 0);
+        ctx.lineTo(hook.x, hook.y);
+        ctx.stroke();
+
+        // Mata Kail
+        ctx.strokeStyle = '#71717a';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(hook.x - 6, hook.y, 10, 0, Math.PI * 0.9);
+        ctx.stroke();
+
+        // Update Pergerakan Kail
+        if (hook.isMoving) {
+            if (!hook.pullingUp) {
+                // Turun ke target
+                hook.y += (hook.targetY - hook.y) * 0.12;
+                if (Math.abs(hook.y - hook.targetY) < 5) {
+                    hook.pullingUp = true;
+                    hook.targetY = 150; // Kembali ke permukaan
+                }
+            } else {
+                // Naik ke permukaan
+                hook.y += (hook.targetY - hook.y) * 0.08;
+                if (Math.abs(hook.y - 150) < 5) {
+                    hook.y = 150;
+                    hook.isMoving = false;
+                    hook.pullingUp = false;
+                }
+            }
+
+            // Cek Tabrakan (Collision)
+            fishes.forEach(fish => {
+                if (!fish.caught) {
+                    const dist = Math.hypot(hook.x - fish.x, hook.y - fish.y);
+                    if (dist < 45) {
+                        fish.caught = true;
+                        hook.pullingUp = true;
+                        hook.targetY = 150;
+                        
+                        if (fish.isCorrect) {
+                            score += 10;
+                            showFeedback("+10", "#22c55e");
+                            setTimeout(nextQuestion, 1000);
+                        } else {
+                            score -= 5;
+                            showFeedback("-5", "#ef4444");
+                            // Jika salah, ikan lepas dan kail naik
+                            setTimeout(() => {
+                                fish.reset();
+                                fish.caught = false;
+                            }, 800);
+                        }
+                    }
+                }
+            });
+        }
+
+        // Gambar Ikan
+        fishes.forEach(fish => {
+            if (fish.caught) {
+                fish.x = hook.x;
+                fish.y = hook.y + 25;
+            }
+            fish.update();
+            fish.draw();
+        });
+
+        requestAnimationFrame(animate);
+    }
+
+</script>
+</body>
+</html>
